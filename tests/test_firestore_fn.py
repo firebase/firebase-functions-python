@@ -9,6 +9,8 @@ import time
 from unittest import TestCase
 from unittest.mock import MagicMock, Mock, patch
 
+import pytest
+
 
 class TestFirestore(TestCase):
     """
@@ -339,3 +341,25 @@ class TestFirestore(TestCase):
                 database="(default)",
             )
             app.credential.get_credential.assert_not_called()
+
+
+@pytest.mark.usefixtures("slow_default_app_init")
+def test_concurrent_first_events_initialize_default_app_once(run_concurrently):
+    import firebase_admin
+
+    from firebase_functions import firestore_fn
+
+    func = Mock(__name__="example_func")
+    decorated_func = firestore_fn.on_document_created(document="/foo/{bar}")(func)
+    raw_event = TestFirestore()._create_event()
+
+    with (
+        patch("firebase_functions.firestore_fn._firestore_v1.Client"),
+        patch("firebase_functions.firestore_fn.get_app") as mock_get_app,
+    ):
+        mock_get_app.return_value = MagicMock(options={}, project_id="project-id")
+        errors = run_concurrently(lambda: decorated_func(raw_event))
+
+    assert errors == []
+    assert func.call_count == 8
+    assert firebase_admin._DEFAULT_APP_NAME in firebase_admin._apps

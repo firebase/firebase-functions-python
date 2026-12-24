@@ -25,7 +25,7 @@ import typing as _typing
 import cloudevents.http as _ce
 import google.cloud.firestore_v1 as _firestore_v1
 import google.events.cloud.firestore as _firestore
-from firebase_admin import _DEFAULT_APP_NAME, _apps, get_app, initialize_app
+from firebase_admin import get_app
 from google.cloud._helpers import _datetime_to_pb_timestamp
 from google.cloud.firestore_v1 import DocumentReference, DocumentSnapshot
 from google.cloud.firestore_v1 import _helpers as _firestore_helpers
@@ -144,8 +144,7 @@ def _firestore_endpoint_handler(
     time = event_attributes["time"]
     event_time = _util.timestamp_conversion(time)
 
-    if _DEFAULT_APP_NAME not in _apps:
-        initialize_app()
+    _util.ensure_default_app()
     app = get_app()
 
     emulator_host = _os.environ.get("FIRESTORE_EMULATOR_HOST")
