@@ -22,8 +22,10 @@ import enum as _enum
 import json as _json
 import os as _os
 import re as _re
+import threading as _threading
 import typing as _typing
 
+from firebase_admin import _DEFAULT_APP_NAME, _apps, initialize_app
 from firebase_admin import app_check as _app_check
 from firebase_admin import auth as _auth
 from flask import Request as _Request
@@ -387,3 +389,19 @@ def normalize_path(path: str) -> str:
     Normalize a path string to a consistent format.
     """
     return path.strip("/")
+
+
+_default_app_lock = _threading.Lock()
+
+
+def ensure_default_app() -> None:
+    """Initializes the default Firebase app if it does not exist yet."""
+    with _default_app_lock:
+        if _DEFAULT_APP_NAME in _apps:
+            return
+        try:
+            initialize_app()
+        except ValueError:
+            # User code outside this lock may register the default app first.
+            if _DEFAULT_APP_NAME not in _apps:
+                raise

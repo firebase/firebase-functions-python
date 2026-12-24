@@ -19,12 +19,16 @@ import datetime as _dt
 import logging
 from os import environ, path
 
+import firebase_admin
+import pytest
 from flask import Flask
 
+import firebase_functions.private.util as _util
 from firebase_functions.private.util import (
     _on_call_valid_body,
     _unsafe_decode_id_token,
     deep_merge,
+    ensure_default_app,
     firebase_config,
     normalize_path,
     timestamp_conversion,
@@ -238,3 +242,44 @@ def test_on_call_valid_body_accepts_any_data_value_without_logging(caplog):
         with caplog.at_level(logging.WARNING):
             assert _valid_body(body), body
         assert caplog.text == ""
+
+
+@pytest.mark.usefixtures("slow_default_app_init")
+def test_ensure_default_app_initializes_once_under_concurrent_calls(run_concurrently):
+    errors = run_concurrently(ensure_default_app)
+
+    assert errors == []
+    assert firebase_admin._DEFAULT_APP_NAME in firebase_admin._apps
+
+
+@pytest.mark.usefixtures("slow_default_app_init")
+def test_ensure_default_app_accepts_default_app_registered_concurrently(monkeypatch):
+    def initialize_elsewhere_then_lose():
+        firebase_admin.initialize_app()
+        firebase_admin.initialize_app()
+
+    monkeypatch.setattr(_util, "initialize_app", initialize_elsewhere_then_lose)
+
+    ensure_default_app()
+
+    assert firebase_admin._DEFAULT_APP_NAME in firebase_admin._apps
+
+
+@pytest.mark.usefixtures("slow_default_app_init")
+def test_ensure_default_app_propagates_initialization_errors(monkeypatch):
+    def invalid_config():
+        raise ValueError("Invalid FIREBASE_CONFIG")
+
+    monkeypatch.setattr(_util, "initialize_app", invalid_config)
+
+    with pytest.raises(ValueError, match="Invalid FIREBASE_CONFIG"):
+        ensure_default_app()
+
+
+@pytest.mark.usefixtures("slow_default_app_init")
+def test_ensure_default_app_keeps_existing_default_app():
+    app = firebase_admin.initialize_app(options={"projectId": "user-project"})
+
+    ensure_default_app()
+
+    assert firebase_admin.get_app() is app

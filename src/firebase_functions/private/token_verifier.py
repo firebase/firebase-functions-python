@@ -21,15 +21,14 @@ import google.auth.exceptions
 import google.oauth2.id_token
 import google.oauth2.service_account
 from firebase_admin import (
-    _DEFAULT_APP_NAME,
-    _apps,
     _auth_utils,
     _token_gen,
     exceptions,
     get_app,
-    initialize_app,
 )
 from google.auth import jwt
+
+import firebase_functions.private.util as _util
 
 _BLOCKING_HOST_SUFFIXES = (".run.app", ".cloudfunctions.net")
 
@@ -225,6 +224,5 @@ class AuthBlockingTokenVerifier(_token_gen.TokenVerifier):
 
 def verify_auth_blocking_token(auth_blocking_token):
     """Verifies the provided auth blocking token."""
-    if _DEFAULT_APP_NAME not in _apps:
-        initialize_app()
+    _util.ensure_default_app()
     return AuthBlockingTokenVerifier(get_app()).verify_auth_blocking_token(auth_blocking_token)

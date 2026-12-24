@@ -146,3 +146,20 @@ def test_rejects_token_signed_by_another_key(app):
     other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     with pytest.raises(token_verifier.InvalidAuthBlockingTokenError, match="signature"):
         _verify(app, _token(other_key, CLOUDFUNCTIONS_AUDIENCE))
+
+
+@pytest.mark.usefixtures("slow_default_app_init")
+def test_concurrent_first_calls_initialize_default_app_once(monkeypatch, run_concurrently):
+    class _StubVerifier:
+        def __init__(self, app):
+            pass
+
+        def verify_auth_blocking_token(self, token):
+            return token
+
+    monkeypatch.setattr(token_verifier, "AuthBlockingTokenVerifier", _StubVerifier)
+
+    errors = run_concurrently(lambda: token_verifier.verify_auth_blocking_token("token"))
+
+    assert errors == []
+    assert firebase_admin._DEFAULT_APP_NAME in firebase_admin._apps
