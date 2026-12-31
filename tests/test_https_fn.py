@@ -18,6 +18,56 @@ class TestHttps(unittest.TestCase):
     Tests for the http module.
     """
 
+    def test_on_call_decodes_wrapped_integers(self):
+        app = Flask(__name__)
+        func = Mock(__name__="example_func", return_value="ok")
+        signed = "type.googleapis.com/google.protobuf.Int64Value"
+        unsigned = "type.googleapis.com/google.protobuf.UInt64Value"
+        wire = {
+            "signed": {"@type": signed, "value": "-9223372036854775808"},
+            "nested": [{"@type": unsigned, "value": "18446744073709551615"}],
+            "unknown": {"@type": "example/type", "value": "123"},
+            "plain": [None, True, 42, "42"],
+        }
+        with app.test_request_context("/"):
+            environ = EnvironBuilder(method="POST", json={"data": wire}).get_environ()
+            response = https_fn._on_call_handler(func, Request(environ), False)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            func.call_args.args[0].data,
+            {
+                "signed": -9223372036854775808,
+                "nested": [18446744073709551615],
+                "unknown": {"@type": "example/type", "value": "123"},
+                "plain": [None, True, 42, "42"],
+            },
+        )
+        
+    def test_on_call_decodes_top_level_wrapper(self):
+        app = Flask(__name__)
+        func = Mock(__name__="example_func", return_value="ok")
+        wire = {
+            "@type": "type.googleapis.com/google.protobuf.Int64Value",
+            "value": "9007199254740993",
+        }
+        with app.test_request_context("/"):
+            environ = EnvironBuilder(method="POST", json={"data": wire}).get_environ()
+            response = https_fn._on_call_handler(func, Request(environ), False)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(func.call_args.args[0].data, 9007199254740993)
+        
+    def test_on_call_rejects_invalid_integer_wrapper(self):
+        app = Flask(__name__)
+        func = Mock(__name__="example_func", return_value="ok")
+        signed = "type.googleapis.com/google.protobuf.Int64Value"
+        for value in (None, [], "not-an-integer"):
+            wire = {"@type": signed, "value": value}
+            with app.test_request_context("/"):
+                environ = EnvironBuilder(method="POST", json={"data": wire}).get_environ()
+                response = https_fn._on_call_handler(func, Request(environ), False)
+            self.assertEqual(response.status_code, 400)
+            func.assert_not_called()
+            
     def test_on_request_calls_init_function(self):
         app = Flask(__name__)
 
