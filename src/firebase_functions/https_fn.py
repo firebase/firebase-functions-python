@@ -351,6 +351,24 @@ _C1 = _typing.Callable[[Request], Response]
 _C2 = _typing.Callable[[CallableRequest[_typing.Any]], _typing.Any]
 
 
+def _decode_callable_object(value: dict) -> _typing.Any:
+    """Decode callable 64-bit integer wrappers."""
+    if value.get("@type") not in (
+        "type.googleapis.com/google.protobuf.Int64Value",
+        "type.googleapis.com/google.protobuf.UInt64Value",
+    ):
+        return value
+    try:
+        raw = value["value"]
+        if not isinstance(raw, str):
+            raise ValueError("Expected a string")
+        return int(raw)
+    except (KeyError, ValueError) as exc:
+        raise HttpsError(
+            FunctionsErrorCode.INVALID_ARGUMENT, "Invalid 64-bit integer"
+        ) from exc
+        
+        
 def _on_call_handler(func: _C2, request: Request, enforce_app_check: bool) -> Response:
     try:
         if not _util.valid_on_call_request(request):
@@ -358,7 +376,7 @@ def _on_call_handler(func: _C2, request: Request, enforce_app_check: bool) -> Re
             raise HttpsError(FunctionsErrorCode.INVALID_ARGUMENT, "Bad Request")
         context: CallableRequest = CallableRequest(
             raw_request=request,
-            data=_json.loads(request.data)["data"],
+            data=_json.loads(request.data, object_hook=_decode_callable_object)["data"],
         )
 
         token_status = _util.on_call_check_tokens(request)
