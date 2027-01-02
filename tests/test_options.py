@@ -16,9 +16,10 @@ Options unit tests.
 """
 
 import pytest
+import yaml
 from pytest import raises
 
-from firebase_functions import alerts_fn, https_fn, options, params
+from firebase_functions import alerts_fn, https_fn, options, params, pubsub_fn
 from firebase_functions.alerts import (
     app_distribution_fn,
     billing_fn,
@@ -464,3 +465,87 @@ def test_auth_options_preserved_in_endpoint():
     assert endpoint.eventTrigger["region"] == "global"
     assert endpoint.eventTrigger["eventType"] == "google.firebase.auth.user.v2.created"
     assert endpoint.eventTrigger["eventFilters"]["tenantid"] == "tenant-123"
+
+
+def test_global_secret_param_bindings_use_secret_names():
+    global_secret = params.SecretParam("GLOBAL_OPTIONS_SECRET_TEST")
+    local_secret = params.SecretParam("LOCAL_OPTIONS_SECRET_TEST")
+    options.set_global_options(secrets=[global_secret])
+
+    @https_fn.on_request()
+    def inherited_http(_):
+        return "OK"
+
+    @pubsub_fn.on_message_published(topic="test-topic")
+    def inherited_event(_):
+        return None
+
+    @https_fn.on_request(secrets=[local_secret])
+    def local_override(_):
+        return "OK"
+
+    @https_fn.on_request(secrets=[])
+    def clear_secrets(_):
+        return "OK"
+
+    options.set_global_options(secrets=["GLOBAL_OPTIONS_LITERAL_TEST"])
+
+    @https_fn.on_request()
+    def inherited_literal(_):
+        return "OK"
+
+    manifest = yaml.safe_load(
+        functions_as_yaml(
+            {
+                func.__name__: func
+                for func in (
+                    inherited_http,
+                    inherited_event,
+                    local_override,
+                    clear_secrets,
+                    inherited_literal,
+                )
+            }
+        )
+    )
+    endpoints = manifest["endpoints"]
+    assert endpoints["inherited_http"]["secretEnvironmentVariables"] == [
+        {"key": "GLOBAL_OPTIONS_SECRET_TEST"}
+    ]
+    assert endpoints["inherited_event"]["secretEnvironmentVariables"] == [
+        {"key": "GLOBAL_OPTIONS_SECRET_TEST"}
+    ]
+    assert endpoints["local_override"]["secretEnvironmentVariables"] == [
+        {"key": "LOCAL_OPTIONS_SECRET_TEST"}
+    ]
+    assert endpoints["clear_secrets"]["secretEnvironmentVariables"] == []
+    assert endpoints["inherited_literal"]["secretEnvironmentVariables"] == [
+        {"key": "GLOBAL_OPTIONS_LITERAL_TEST"}
+    ]
+
+
+def test_secret_reset_value_does_not_inherit_global_bindings():
+    options.set_global_options(secrets=["GLOBAL_SECRET_RESET_TEST"])
+
+    @https_fn.on_request(secrets=options.RESET_VALUE)
+    def cleared(_):
+        return "OK"
+
+    manifest = yaml.safe_load(functions_as_yaml({"cleared": cleared}))
+    assert manifest["endpoints"]["cleared"]["secretEnvironmentVariables"] == []
+
+
+@pytest.mark.parametrize("as_iterable", [tuple, iter])
+def test_existing_local_iterable_secret_bindings_keep_precedence(as_iterable):
+    local_secret = params.SecretParam(f"LOCAL_ITERABLE_SECRET_{as_iterable.__name__.upper()}")
+    options.set_global_options(secrets=["GLOBAL_ITERABLE_SECRET_TEST"])
+
+    @https_fn.on_request(secrets=as_iterable([local_secret, "LOCAL_LITERAL_SECRET_TEST"]))
+    def overridden(_):
+        return "OK"
+
+    manifest = yaml.safe_load(functions_as_yaml({"overridden": overridden}))
+    assert manifest["endpoints"]["overridden"]["secretEnvironmentVariables"] == [
+        {"key": local_secret.name},
+        {"key": "LOCAL_LITERAL_SECRET_TEST"},
+    ]
