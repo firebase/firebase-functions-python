@@ -13,8 +13,12 @@
 # limitations under the License.
 """Manifest unit tests."""
 
+import yaml
+
 import firebase_functions.params as _params
 import firebase_functions.private.manifest as _manifest
+import firebase_functions.private.serving as _serving
+from firebase_functions import https_fn
 
 full_endpoint = _manifest.ManifestEndpoint(
     platform="gcfv2",
@@ -160,3 +164,28 @@ class TestManifestEndpoint:
         assert expressions_actual_dict == expressions_expected_dict, (
             "Generated endpoint spec dict does not match expected dict."
         )
+
+
+def test_deployment_manifest_uses_cel_boolean_literals():
+    enabled = _params.BoolParam("CEL_ENABLED")
+    _params.BoolParam("CEL_MIRROR", default=enabled.equals(True).then(True, False))
+
+    @https_fn.on_request(
+        min_instances=enabled.equals(True).then(2, 0),
+        max_instances=enabled.equals(False).then(1, 3),
+    )
+    def http_function(request):
+        return "OK"
+
+    manifest = yaml.safe_load(
+        _serving.functions_as_yaml(
+            {
+                "http_function": http_function,
+            }
+        )
+    )
+    endpoints = manifest["endpoints"]
+    assert endpoints["http_function"]["minInstances"] == "{{ params.CEL_ENABLED == true ? 2 : 0 }}"
+    assert endpoints["http_function"]["maxInstances"] == "{{ params.CEL_ENABLED == false ? 1 : 3 }}"
+    parameters = {param["name"]: param for param in manifest["params"]}
+    assert parameters["CEL_MIRROR"]["default"] == "{{ params.CEL_ENABLED == true ? true : false }}"

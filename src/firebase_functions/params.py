@@ -50,8 +50,12 @@ def _obj_cel_name(obj: _T) -> _T:
     return obj if not isinstance(obj, Expression) else object.__getattribute__(obj, "_cel_")
 
 
-def _quote_if_string(literal: _T) -> _T:
-    return _obj_cel_name(literal) if not isinstance(literal, str) else f'"{literal}"'
+def _format_cel_literal(literal: _T) -> str:
+    if isinstance(literal, bool):
+        return "true" if literal else "false"
+    if isinstance(literal, str):
+        return f'"{literal}"'
+    return str(_obj_cel_name(literal))
 
 
 _params: dict[str, Expression] = {}
@@ -70,8 +74,8 @@ class TernaryExpression(Expression[_T], _typing.Generic[_T]):
 
     def __post_init__(self):
         test_str = _obj_cel_name(self.test)
-        true_str = _quote_if_string(self.if_true)
-        false_str = _quote_if_string(self.if_false)
+        true_str = _format_cel_literal(self.if_true)
+        false_str = _format_cel_literal(self.if_false)
         expression = f"{test_str} ? {true_str} : {false_str}"
         super().__cel__(expression)
 
@@ -93,7 +97,7 @@ class CompareExpression(Expression[bool], _typing.Generic[_T]):
 
     def __post_init__(self):
         super().__cel__(
-            f"{_obj_cel_name(self.left)} {self.comparator} {_quote_if_string(self.right)}"
+            f"{_obj_cel_name(self.left)} {self.comparator} {_format_cel_literal(self.right)}"
         )
 
     @property
