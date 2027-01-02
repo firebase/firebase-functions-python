@@ -55,6 +55,17 @@ def _format_cel_literal(literal: _T) -> str:
         return "true" if literal else "false"
     if isinstance(literal, str):
         return f'"{literal}"'
+    # Firebase CLI list literals support strings and string-valued CEL expressions.
+    # List subexpressions require the full {{ ... }} wrapper, unlike scalar operands.
+    if isinstance(literal, list) and all(isinstance(item, (str, Expression)) for item in literal):
+        return (
+            "["
+            + ", ".join(
+                str(item) if isinstance(item, Expression) else _format_cel_literal(item)
+                for item in literal
+            )
+            + "]"
+        )
     return str(_obj_cel_name(literal))
 
 
