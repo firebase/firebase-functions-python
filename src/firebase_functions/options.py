@@ -357,15 +357,15 @@ class RuntimeOptions:
                 if option not in merged_options:
                     merged_options[option] = RESET_VALUE
 
-        if self.secrets and not self.secrets == _util.Sentinel:
-
-            def convert_secret(secret) -> str:
-                secret_value = secret
-                if isinstance(secret, SecretParam):
-                    secret_value = secret.name
-                return secret_value
-
-            merged_options["secrets"] = list(map(convert_secret, _typing.cast(list, self.secrets)))
+        # Secret bindings require names, not the CEL representations of SecretParams.
+        # When inheriting a global list, normalize its original values just as local values.
+        secrets = self.secrets
+        if secrets is None and isinstance(_GLOBAL_OPTIONS.secrets, list):
+            secrets = _GLOBAL_OPTIONS.secrets
+        if secrets and not isinstance(secrets, _util.Sentinel):
+            merged_options["secrets"] = [
+                secret.name if isinstance(secret, SecretParam) else secret for secret in secrets
+            ]
         # _util.Sentinel values are converted to `None` in ManifestEndpoint generation
         # after other None values are removed - so as to keep them in the generated
         # YAML output as 'null' values.
